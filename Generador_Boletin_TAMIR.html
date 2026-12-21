@@ -1,0 +1,814 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Generador de boletín TAMIR</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Arial, Helvetica, sans-serif;
+      color: #17233b;
+      background: #f3f6fb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body { margin: 0; }
+
+    .logo-stage {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: min(220px, 58vw);
+      aspect-ratio: 1;
+      margin: 0 auto 20px;
+      perspective: 900px;
+    }
+
+    .logo-float {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
+      animation: logo-float 2.8s ease-in-out infinite;
+    }
+
+    .logo-spin {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-style: preserve-3d;
+      animation: logo-spin 10s linear infinite;
+    }
+
+    .logo-face {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      mix-blend-mode: multiply;
+      backface-visibility: hidden;
+    }
+
+    .logo-back { transform: rotateY(180deg); }
+
+    .logo-shadow {
+      position: absolute;
+      bottom: 7%;
+      width: 58%;
+      height: 13px;
+      border-radius: 50%;
+      background: #17233b55;
+      filter: blur(9px);
+      animation: shadow-float 2.8s ease-in-out infinite;
+    }
+
+    @keyframes logo-spin {
+      from { transform: rotateY(0deg); }
+      to { transform: rotateY(360deg); }
+    }
+
+    @keyframes logo-float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-10px); }
+    }
+
+    @keyframes shadow-float {
+      0%, 100% { opacity: .35; transform: scale(1); }
+      50% { opacity: .18; transform: scale(.78); }
+    }
+
+    main {
+      width: min(920px, calc(100% - 32px));
+      margin: 36px auto;
+      padding: 28px;
+      background: #fff;
+      border: 1px solid #d5deeb;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px #17233b12;
+    }
+
+    h1 { margin: 0 0 8px; color: #052353; }
+    p { line-height: 1.5; }
+    .muted { color: #51617b; font-size: .92rem; }
+
+    .notice {
+      margin: 18px 0;
+      padding: 12px 14px;
+      border-left: 4px solid #16803c;
+      background: #effaf2;
+      line-height: 1.45;
+    }
+
+    .field { margin: 18px 0; }
+    label { display: block; margin-bottom: 7px; font-weight: 700; }
+    input[type="file"], select, input[type="text"] {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #aebbd0;
+      border-radius: 6px;
+      background: white;
+      font: inherit;
+    }
+
+    details {
+      margin: 18px 0;
+      padding: 14px;
+      border: 1px solid #d5deeb;
+      border-radius: 8px;
+    }
+
+    summary { cursor: pointer; font-weight: 700; }
+
+    .commanders {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .commanders label { font-size: .86rem; }
+    .commanders input { margin-top: 5px; font-weight: 400; }
+
+    button {
+      border: 0;
+      border-radius: 7px;
+      padding: 12px 18px;
+      color: #fff;
+      background: #052353;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:disabled { cursor: not-allowed; opacity: .5; }
+    button:not(:disabled):hover { background: #123d7b; }
+
+    #status, #preview {
+      margin-top: 18px;
+      padding: 14px;
+      border-radius: 8px;
+      background: #f0f4fa;
+      white-space: pre-line;
+    }
+
+    #status.error { color: #8c1717; background: #fff0f0; }
+    #status.success { color: #155d2e; background: #effaf2; }
+
+    footer {
+      margin-top: 24px;
+      border-top: 1px solid #e0e6ef;
+      padding-top: 14px;
+      color: #51617b;
+      font-size: .8rem;
+    }
+
+    @media (max-width: 600px) {
+      main { margin: 12px auto; padding: 18px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .logo-float, .logo-spin, .logo-shadow { animation: none; }
+      .logo-spin { transform: none; }
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+  <main>
+    <div class="logo-stage" role="img" aria-label="Logo del Grupo de Despliegue del Servicio de Vigilancia Policial">
+      <div class="logo-float">
+        <div class="logo-spin">
+          <img class="logo-face logo-front" src="logo-oficina.png" alt="">
+          <img class="logo-face logo-back" src="logo-oficina.png" alt="">
+        </div>
+      </div>
+      <span class="logo-shadow" aria-hidden="true"></span>
+    </div>
+    <h1>Generador de boletín TAMIR</h1>
+    <p class="muted">Evalúa el top 3 o todas las estaciones, por día o en un periodo acumulado de siete días.</p>
+
+    <div class="notice">
+      La base se procesa localmente en este navegador; no se envía a un servidor.
+      Se requiere conexión a internet para cargar las librerías del generador.
+    </div>
+
+    <div class="field">
+      <label for="workbook">1. Selecciona la base Excel (.xlsx)</label>
+      <input id="workbook" type="file" accept=".xlsx">
+    </div>
+
+    <div class="field">
+      <label for="periodMode">2. Tipo de consulta</label>
+      <select id="periodMode">
+        <option value="week">Acumulado de siete días</option>
+        <option value="day">Día por día</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="evaluationScope">3. Evaluación</label>
+      <select id="evaluationScope">
+        <option value="top3">Top 3 de distritos con faltantes</option>
+        <option value="all">Todas las estaciones, ordenadas por distrito</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label id="activityDateLabel" for="activityDate">4. Fecha final del periodo (incluye 7 días)</label>
+      <select id="activityDate" disabled>
+        <option value="">Primero carga una base Excel</option>
+      </select>
+    </div>
+
+    <details>
+      <summary>Revisar o editar comandantes de distrito</summary>
+      <p class="muted">Ingresa los nombres de los comandantes de distrito antes de generar el boletín.</p>
+      <div class="commanders" id="commanders"></div>
+    </details>
+
+    <button id="generate" type="button" disabled>Generar PDF del top 3</button>
+    <div id="status" role="status">Carga un archivo Excel para comenzar.</div>
+    <div id="preview" hidden></div>
+
+    <footer>
+      Solo incluye antecedentes a personas, antecedentes a vehículos y consulta IMEI.
+      Buenaventura se excluye. El modo Top 3 lista estaciones con faltantes y sus actividades cumplidas;
+      el modo de todas las estaciones las presenta por distrito, incluidas las que no tienen faltantes.
+      Los archivos con códigos de zona no reconocidos
+      se detienen para evitar asignaciones incorrectas.       La opción de siete días requiere siete fechas consecutivas; la opción día por día
+      permite elegir una fecha disponible. Si usas Google Sheets, descárgala primero como
+      archivo Excel (.xlsx).
+    </footer>
+  </main>
+
+  <script>
+    "use strict";
+
+    const STATION_BY_PREFIX = {
+      "01E01": "BUGA",
+      "01E02": "DARIEN",
+      "01E03": "GINEBRA",
+      "01E04": "GUACARI",
+      "01E05": "RESTREPO",
+      "01E06": "SAN PEDRO",
+      "01E07": "YOTOCO",
+      "02E01": "TULUA",
+      "02E02": "ANDALUCIA",
+      "02E03": "BUGALAGRANDE",
+      "02E04": "RIOFRIO",
+      "02E05": "TRUJILLO",
+      "03E01": "SEVILLA",
+      "03E02": "CAICEDONIA",
+      "04E01": "ROLDANILLO",
+      "04E02": "ZARZAL",
+      "04E03": "BOLIVAR",
+      "04E04": "EL DOVIO",
+      "04E05": "LA UNION",
+      "04E06": "LA VICTORIA",
+      "04E07": "VERSALLES",
+      "04E08": "TORO",
+      "05E01": "DAGUA",
+      "06E01": "PALMIRA",
+      "06E03": "EL CERRITO",
+      "06E04": "PRADERA",
+      "06E05": "FLORIDA",
+      "07E01": "CARTAGO",
+      "07E02": "ALCALA",
+      "07E03": "ARGELIA",
+      "07E04": "ARGELIA",
+      "07E05": "EL AGUILA",
+      "07E06": "EL CAIRO",
+      "07E07": "OBANDO",
+      "07E08": "ULLOA",
+      "07E09": "SAN JOSE DEL PALMAR"
+    };
+
+    const DISTRICTS = {
+      "01": "BUGA",
+      "02": "TULUA",
+      "03": "SEVILLA",
+      "04": "ROLDANILLO",
+      "05": "DAGUA",
+      "06": "PALMIRA",
+      "07": "CARTAGO"
+    };
+
+    const DEFAULT_COMMANDERS = {
+      "01": "",
+      "02": "",
+      "03": "",
+      "04": "",
+      "05": "",
+      "06": "",
+      "07": ""
+    };
+
+    const ACTIVITIES = [
+      { key: "consultaimeiacelulares", label: "CONSULTA IMEI A CELULARES" },
+      { key: "registropersonasyconsultaantecedentes", label: "REGISTRO PERSONAS Y CONSULTA ANTECEDENTES" },
+      { key: "registrovehiculosyconsultaantecedentes", label: "REGISTRO VEHICULOS Y CONSULTA ANTECEDENTES" }
+    ];
+
+    const fileInput = document.getElementById("workbook");
+    const periodModeSelect = document.getElementById("periodMode");
+    const evaluationScopeSelect = document.getElementById("evaluationScope");
+    const dateSelect = document.getElementById("activityDate");
+    const dateSelectLabel = document.getElementById("activityDateLabel");
+    const generateButton = document.getElementById("generate");
+    const statusBox = document.getElementById("status");
+    const previewBox = document.getElementById("preview");
+    let sourceRows = [];
+    let sourceDates = [];
+
+    function normalize(value) {
+      return String(value ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+    }
+
+    function toIsoDate(value) {
+      if (value instanceof Date && !Number.isNaN(value.getTime())) {
+        const y = value.getFullYear();
+        const m = String(value.getMonth() + 1).padStart(2, "0");
+        const d = String(value.getDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+      }
+
+      if (typeof value === "number" && window.XLSX) {
+        const parsed = XLSX.SSF.parse_date_code(value);
+        if (parsed) {
+          return `${parsed.y}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
+        }
+      }
+
+      const text = String(value ?? "").trim();
+      let match = text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+      if (match) {
+        return `${match[3]}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}`;
+      }
+      match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+      if (match) {
+        return `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
+      }
+      return "";
+    }
+
+    function numberValue(value, rowNumber, columnName) {
+      if (typeof value === "number" && Number.isFinite(value)) return value;
+      const text = String(value ?? "").trim();
+      if (!text) return 0;
+      const normalized = text.includes(",")
+        ? (text.includes(".") ? text.replace(/\./g, "").replace(",", ".") : text.replace(",", "."))
+        : text;
+      const number = Number(normalized);
+      if (!Number.isFinite(number)) {
+        throw new Error(`El valor "${text}" de ${columnName} no es numérico (fila ${rowNumber}).`);
+      }
+      return number;
+    }
+
+    function dateLabel(isoDate) {
+      const [year, month, day] = isoDate.split("-");
+      return `${day}/${month}/${year}`;
+    }
+
+    function shiftDate(isoDate, days) {
+      const [year, month, day] = isoDate.split("-").map(Number);
+      const date = new Date(Date.UTC(year, month - 1, day + days));
+      return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
+    }
+
+    function setStatus(message, kind = "") {
+      statusBox.textContent = message;
+      statusBox.className = kind;
+    }
+
+    function buildCommanderInputs() {
+      const container = document.getElementById("commanders");
+      for (const [code, district] of Object.entries(DISTRICTS)) {
+        const label = document.createElement("label");
+        label.textContent = `${Number(code)} ${district}`;
+        const input = document.createElement("input");
+        input.type = "text";
+        input.id = `commander-${code}`;
+        input.value = DEFAULT_COMMANDERS[code];
+        input.placeholder = "Ingresa el nombre del comandante";
+        input.autocomplete = "off";
+        label.appendChild(input);
+        container.appendChild(label);
+      }
+    }
+
+    function commanderFor(code) {
+      return document.getElementById(`commander-${code}`).value.trim();
+    }
+
+    function hasShortfall(station) {
+      return ACTIVITIES.some(({ key }) => {
+        const totals = station.activities[key];
+        return Math.max(0, totals.planned - totals.executed) > 0;
+      });
+    }
+
+    function aggregateForPeriod(endDate, dayCount) {
+      const startDate = shiftDate(endDate, -(dayCount - 1));
+      const periodDates = Array.from({ length: dayCount }, (_, index) => shiftDate(startDate, index));
+      const availableDates = new Set(sourceDates);
+      const missingDates = periodDates.filter(date => !availableDates.has(date));
+      if (missingDates.length) {
+        throw new Error(`La base no contiene las siete fechas consecutivas. Faltan: ${missingDates.map(dateLabel).join(", ")}.`);
+      }
+
+      const stations = new Map();
+      const unknownCodes = new Set();
+      let matchedRows = 0;
+
+      for (const row of sourceRows) {
+        if (row.date < startDate || row.date > endDate) continue;
+        const match = row.zone.match(/^EDEVALD(\d{2}E\d{2})/);
+        if (!match) {
+          unknownCodes.add(row.zone || "(código vacío)");
+          continue;
+        }
+        const districtCode = match[1].slice(0, 2);
+        if (districtCode === "08") continue;
+        const stationName = STATION_BY_PREFIX[match[1]];
+        if (!stationName) {
+          unknownCodes.add(row.zone);
+          continue;
+        }
+
+        matchedRows++;
+        const stationKey = `${districtCode}|${stationName}`;
+        if (!stations.has(stationKey)) {
+          const activities = Object.fromEntries(ACTIVITIES.map(({ key }) => [key, { planned: 0, executed: 0 }]));
+          stations.set(stationKey, { districtCode, stationName, activities });
+        }
+        const totals = stations.get(stationKey).activities[row.activity];
+        totals.planned += row.planned;
+        totals.executed += row.executed;
+      }
+
+      if (unknownCodes.size) {
+        const codes = [...unknownCodes].slice(0, 8).join(", ");
+        const extra = unknownCodes.size > 8 ? ` y ${unknownCodes.size - 8} más` : "";
+        throw new Error(`Hay códigos de zona sin estación asignada: ${codes}${extra}. Revisa el cruce de zonas antes de generar el PDF.`);
+      }
+      if (!matchedRows) throw new Error("El periodo seleccionado no tiene actividades de antecedentes o consulta IMEI.");
+
+      const districtTotals = new Map();
+      for (const station of stations.values()) {
+        if (!districtTotals.has(station.districtCode)) {
+          districtTotals.set(station.districtCode, { planned: 0, executed: 0, hasShortfall: false });
+        }
+        const district = districtTotals.get(station.districtCode);
+        for (const { key } of ACTIVITIES) {
+          const activity = station.activities[key];
+          district.planned += activity.planned;
+          district.executed += activity.executed;
+          if (activity.planned > activity.executed) district.hasShortfall = true;
+        }
+      }
+
+      const ranking = [...districtTotals.entries()]
+        .filter(([, values]) => values.planned > 0 && values.hasShortfall)
+        .map(([code, values]) => ({
+          code,
+          planned: values.planned,
+          executed: values.executed,
+          rate: values.executed / values.planned
+        }))
+        .sort((a, b) => a.rate - b.rate || Number(a.code) - Number(b.code))
+        .slice(0, 3);
+
+      return { stations, ranking, matchedRows, startDate, endDate };
+    }
+
+    function refreshPreview() {
+      generateButton.textContent = evaluationScopeSelect.value === "all"
+        ? "Generar PDF de todas las estaciones"
+        : "Generar PDF del top 3";
+      previewBox.hidden = true;
+      generateButton.disabled = true;
+      if (!sourceRows.length || !dateSelect.value) return;
+
+      try {
+        const dayCount = periodModeSelect.value === "day" ? 1 : 7;
+        const result = aggregateForPeriod(dateSelect.value, dayCount);
+        const selectedPeriod = dayCount === 1
+          ? `Fecha: ${dateLabel(result.endDate)}`
+          : `Periodo: ${dateLabel(result.startDate)} al ${dateLabel(result.endDate)}`;
+        if (evaluationScopeSelect.value === "all") {
+          const districts = Object.entries(DISTRICTS)
+            .map(([code, name]) => ({
+              name,
+              stations: [...result.stations.values()]
+                .filter(station => station.districtCode === code)
+                .sort((a, b) => a.stationName.localeCompare(b.stationName, "es"))
+            }))
+            .filter(district => district.stations.length);
+          const stationCount = districts.reduce((total, district) => total + district.stations.length, 0);
+          const lines = districts.map((district, index) =>
+            `${index + 1}. Distrito ${district.name}: ${district.stations.length} estación(es)`
+          );
+          previewBox.textContent = `${selectedPeriod}\nRegistros de actividades incluidas: ${result.matchedRows}\nEstaciones evaluadas: ${stationCount}\nOrden de presentación: distrito y estación\n${lines.join("\n")}`;
+        } else {
+          if (!result.ranking.length) {
+            throw new Error("No hay estaciones con tareas faltantes en el periodo seleccionado.");
+          }
+          const lines = result.ranking.map((district, index) => {
+            const name = DISTRICTS[district.code];
+            const stationsWithShortfall = [...result.stations.values()]
+              .filter(station => station.districtCode === district.code && hasShortfall(station)).length;
+            return `Puesto ${index + 1}: ${name} — ${stationsWithShortfall} estación(es) con faltantes`;
+          });
+          previewBox.textContent = `${selectedPeriod}\nRegistros de actividades incluidas: ${result.matchedRows}\n${lines.join("\n")}`;
+        }
+        previewBox.hidden = false;
+        generateButton.disabled = false;
+        setStatus("Base lista. Revisa los comandantes y genera el PDF.", "success");
+      } catch (error) {
+        setStatus(error.message, "error");
+      }
+    }
+
+    function populateDateOptions() {
+      const previousValue = dateSelect.value;
+      dateSelect.innerHTML = '<option value="">Selecciona fecha</option>';
+      dateSelect.disabled = true;
+      generateButton.disabled = true;
+      previewBox.hidden = true;
+      dateSelectLabel.textContent = periodModeSelect.value === "day"
+        ? "4. Fecha de actividad"
+        : "4. Fecha final del periodo (incluye 7 días)";
+
+      if (!sourceDates.length) return;
+
+      let endDates;
+      if (periodModeSelect.value === "day") {
+        endDates = [...sourceDates].sort().reverse();
+      } else {
+        const availableDates = new Set(sourceDates);
+        endDates = sourceDates
+          .filter(endDate => Array.from({ length: 7 }, (_, index) => shiftDate(shiftDate(endDate, -6), index))
+            .every(date => availableDates.has(date)))
+          .sort()
+          .reverse();
+      }
+
+      if (!endDates.length) {
+        setStatus("No hay siete fechas consecutivas en la base. Cambia a «Día por día» para elegir una fecha disponible.", "error");
+        return;
+      }
+
+      for (const endDate of endDates) {
+        const option = document.createElement("option");
+        option.value = endDate;
+        option.textContent = periodModeSelect.value === "day"
+          ? dateLabel(endDate)
+          : `${dateLabel(shiftDate(endDate, -6))} al ${dateLabel(endDate)}`;
+        dateSelect.appendChild(option);
+      }
+      dateSelect.value = endDates.includes(previousValue) ? previousValue : endDates[0];
+      dateSelect.disabled = false;
+      refreshPreview();
+    }
+
+    function parseWorkbook(workbook) {
+      const sheetName = workbook.SheetNames[0];
+      if (!sheetName) throw new Error("El archivo Excel no contiene hojas.");
+      const worksheet = workbook.Sheets[sheetName];
+      const rows = XLSX.utils.sheet_to_json(worksheet, { defval: "", raw: true });
+      if (!rows.length) throw new Error("La primera hoja no contiene registros.");
+
+      const columns = new Map(Object.keys(rows[0]).map(name => [normalize(name), name]));
+      const required = {
+        date: "fechaactividad",
+        zone: "zonadeatencion",
+        activity: "actividad",
+        planned: "cantidad",
+        executed: "cumplida"
+      };
+      const missing = Object.entries(required)
+        .filter(([, normalizedName]) => !columns.has(normalizedName))
+        .map(([key]) => key);
+      if (missing.length) {
+        throw new Error(`Faltan columnas requeridas en la primera hoja: ${missing.join(", ")}.`);
+      }
+
+      const parsed = [];
+      const dates = new Set();
+      rows.forEach((row, index) => {
+        const date = toIsoDate(row[columns.get(required.date)]);
+        if (date) dates.add(date);
+        const activity = normalize(row[columns.get(required.activity)]);
+        if (!date || !ACTIVITIES.some(item => item.key === activity)) return;
+        parsed.push({
+          date,
+          zone: String(row[columns.get(required.zone)] ?? "").trim().toUpperCase(),
+          activity,
+          planned: numberValue(row[columns.get(required.planned)], index + 2, "Cantidad"),
+          executed: numberValue(row[columns.get(required.executed)], index + 2, "Cumplida")
+        });
+      });
+      if (!parsed.length) throw new Error("No se encontraron las tres actividades requeridas en la primera hoja.");
+      return { rows: parsed, dates: [...dates].sort() };
+    }
+
+    function cell(content, options = {}) {
+      return { content: String(content), ...options };
+    }
+
+    function createPdfDocument(result, mode, scope) {
+      if (!window.jspdf?.jsPDF) throw new Error("No se cargó el generador PDF. Verifica tu conexión a internet.");
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "legal" });
+      const allStationsMode = scope === "all";
+      const navy = [5, 35, 83];
+      const green = [151, 226, 145];
+      const red = [255, 0, 0];
+      const white = [255, 255, 255];
+      const body = [];
+
+      const sections = allStationsMode
+        ? Object.keys(DISTRICTS)
+            .map(code => ({ code }))
+            .filter(district => [...result.stations.values()].some(station => station.districtCode === district.code))
+        : result.ranking;
+
+      sections.forEach((district, sectionIndex) => {
+        const stations = [...result.stations.values()]
+          .filter(station => station.districtCode === district.code && (allStationsMode || hasShortfall(station)))
+          .sort((a, b) => a.stationName.localeCompare(b.stationName, "es"));
+        if (!stations.length) return;
+        const districtSpan = stations.length * 4;
+
+        stations.forEach((station, stationIndex) => {
+          let stationPlanned = 0;
+          let stationExecuted = 0;
+          let stationMissing = 0;
+
+          ACTIVITIES.forEach(({ key, label }, activityIndex) => {
+            const values = station.activities[key];
+            const missing = Math.max(0, values.planned - values.executed);
+            const percent = values.planned > 0 ? Math.round((missing / values.planned) * 100) : 0;
+            stationPlanned += values.planned;
+            stationExecuted += values.executed;
+            stationMissing += missing;
+
+            const row = [];
+            if (stationIndex === 0 && activityIndex === 0) {
+              const groupStyles = { styles: { valign: "middle", halign: "center", fontStyle: "bold" } };
+              row.push(
+                cell(sectionIndex + 1, { ...groupStyles, rowSpan: districtSpan }),
+                cell(commanderFor(district.code), { ...groupStyles, rowSpan: districtSpan }),
+                cell(`${Number(district.code)} ${DISTRICTS[district.code]}`, { ...groupStyles, rowSpan: districtSpan })
+              );
+            }
+            if (activityIndex === 0) {
+              row.push(cell(station.stationName, { rowSpan: 4, styles: { valign: "middle", halign: "center", fontStyle: "bold" } }));
+            }
+
+            const statusColor = missing ? red : green;
+            row.push(
+              cell(label),
+              cell(values.planned),
+              cell(values.executed),
+              cell(missing, { styles: { fontStyle: "bold", textColor: missing ? red : [0, 0, 0] } }),
+              cell(`${percent}%`, { styles: { fillColor: statusColor, textColor: missing ? white : [0, 0, 0], fontStyle: "bold" } })
+            );
+            body.push(row);
+          });
+
+          const stationPercent = stationPlanned > 0 ? Math.round((stationMissing / stationPlanned) * 100) : 0;
+          const totalStyle = { fillColor: navy, textColor: white, fontStyle: "bold" };
+          body.push([
+            cell("TOTAL", { styles: totalStyle }),
+            cell(stationPlanned, { styles: totalStyle }),
+            cell(stationExecuted, { styles: totalStyle }),
+            cell(stationMissing, { styles: totalStyle }),
+            cell(`${stationPercent}%`, { styles: totalStyle })
+          ]);
+        });
+      });
+
+      const pageWidth = doc.internal.pageSize.getWidth();
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(16);
+      doc.text(allStationsMode ? "EVALUACION DE TODAS LAS ESTACIONES" : "BOLETIN TAMIR - TOP 3", pageWidth / 2, 26, { align: "center" });
+      doc.setFontSize(9);
+      const activityDateText = mode === "day"
+        ? `Fecha de actividad: ${dateLabel(result.endDate)}`
+        : `Periodo de actividad: ${dateLabel(result.startDate)} al ${dateLabel(result.endDate)}`;
+      doc.text(`${activityDateText}     Turno: Todos`, pageWidth / 2, 43, { align: "center" });
+
+      doc.autoTable({
+        head: [[
+          allStationsMode ? "ORDEN DISTRITAL" : "PUESTO", "COMANDANTE DE DISTRITO", "N° DISTRITO", "ESTACION",
+          "ACTIVIDAD PLANEADA", "PLANEADAS", "EJECUTADAS", "FALTANTES", "INCUMPLIMIENTO"
+        ]],
+        body,
+        startY: 52,
+        margin: { left: 18, right: 18, bottom: 20 },
+        tableWidth: "auto",
+        theme: "grid",
+        styles: { font: "helvetica", fontSize: 7, cellPadding: 2, valign: "middle", overflow: "linebreak", lineWidth: 0.35 },
+        headStyles: { fillColor: navy, textColor: white, fontStyle: "bold", halign: "center", fontSize: 7 },
+        columnStyles: {
+          0: { cellWidth: 38, halign: "center" },
+          1: { cellWidth: 150, halign: "center" },
+          2: { cellWidth: 78, halign: "center" },
+          3: { cellWidth: 100, halign: "center" },
+          4: { cellWidth: 290, halign: "center" },
+          5: { cellWidth: 55, halign: "center" },
+          6: { cellWidth: 55, halign: "center" },
+          7: { cellWidth: 55, halign: "center" },
+          8: { cellWidth: 72, halign: "center" }
+        },
+        rowPageBreak: "avoid"
+      });
+
+      const pageCount = doc.internal.getNumberOfPages();
+      for (let page = 1; page <= pageCount; page++) {
+        doc.setPage(page);
+        doc.setFontSize(7);
+        doc.setTextColor(80);
+        doc.text(`Página ${page} de ${pageCount}`, pageWidth - 20, doc.internal.pageSize.getHeight() - 8, { align: "right" });
+      }
+
+      return doc;
+    }
+
+    fileInput.addEventListener("change", async () => {
+      sourceRows = [];
+      sourceDates = [];
+      dateSelect.innerHTML = '<option value="">Selecciona periodo</option>';
+      dateSelect.disabled = true;
+      generateButton.disabled = true;
+      previewBox.hidden = true;
+
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      if (!window.XLSX) {
+        setStatus("No se cargó el lector Excel. Verifica tu conexión a internet y vuelve a abrir el archivo HTML.", "error");
+        return;
+      }
+
+      try {
+        setStatus("Leyendo la base localmente...");
+        const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+        const parsed = parseWorkbook(workbook);
+        sourceRows = parsed.rows;
+        sourceDates = parsed.dates;
+        populateDateOptions();
+      } catch (error) {
+        sourceRows = [];
+        sourceDates = [];
+        dateSelect.innerHTML = '<option value="">Selecciona fecha</option>';
+        dateSelect.disabled = true;
+        generateButton.disabled = true;
+        previewBox.hidden = true;
+        setStatus(error.message || "No fue posible leer la base Excel.", "error");
+      }
+    });
+
+    periodModeSelect.addEventListener("change", () => {
+      populateDateOptions();
+    });
+    evaluationScopeSelect.addEventListener("change", refreshPreview);
+    dateSelect.addEventListener("change", refreshPreview);
+    generateButton.addEventListener("click", () => {
+      try {
+        const mode = periodModeSelect.value;
+        const scope = evaluationScopeSelect.value;
+        const dayCount = mode === "day" ? 1 : 7;
+        const result = aggregateForPeriod(dateSelect.value, dayCount);
+        if (scope === "top3" && !result.ranking.length) {
+          throw new Error("No hay estaciones con tareas faltantes en el periodo seleccionado.");
+        }
+        const doc = createPdfDocument(result, mode, scope);
+        const suffix = scope === "all" ? "Todas_las_estaciones" : "Top3";
+        const filename = mode === "day"
+          ? `Boletin_TAMIR_${result.endDate}_${suffix}.pdf`
+          : `Boletin_TAMIR_${result.startDate}_a_${result.endDate}_${suffix}.pdf`;
+        doc.save(filename);
+      } catch (error) {
+        setStatus(error.message || "No fue posible generar el PDF.", "error");
+      }
+    });
+
+    buildCommanderInputs();
+    if (!window.XLSX || !window.jspdf) {
+      setStatus("Conéctate a internet y vuelve a abrir este archivo para cargar las librerías necesarias.", "error");
+    }
+  </script>
+</body>
+</html>
