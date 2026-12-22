@@ -133,6 +133,29 @@
     .commanders label { font-size: .86rem; }
     .commanders input { margin-top: 5px; font-weight: 400; }
 
+    .history-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 14px 0;
+    }
+
+    .history-actions input[type="file"] { flex: 1 1 230px; }
+
+    .history-entry {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 0;
+      border-top: 1px solid #d5deeb;
+    }
+
+    .history-entry p { margin: 3px 0; }
+    .history-entry button { padding: 8px 12px; }
+    .history-entry .delete-report { background: #8c1717; }
+
     button {
       border: 0;
       border-radius: 7px;
@@ -195,7 +218,8 @@
 
     <div class="notice">
       La base se procesa localmente en este navegador; no se envía a un servidor.
-      Se requiere conexión a internet para cargar las librerías del generador.
+      Los PDF generados se guardan en el historial local de este navegador. Exporta una copia del historial
+      para trasladarla a otro computador. Se requiere conexión a internet para cargar las librerías del generador.
     </div>
 
     <div class="field">
@@ -235,6 +259,16 @@
     <button id="generate" type="button" disabled>Generar PDF del top 3</button>
     <div id="status" role="status">Carga un archivo Excel para comenzar.</div>
     <div id="preview" hidden></div>
+
+    <details id="historyPanel">
+      <summary>Historial de boletines PDF</summary>
+      <p class="muted">Los boletines se guardan y descargan como archivos PDF. Para trasladarlos a otro computador, descarga los PDF de la lista e impórtalos aquí. El Excel original no se almacena.</p>
+      <div class="history-actions">
+        <label for="importHistory">Importar boletines PDF</label>
+        <input id="importHistory" type="file" accept=".pdf,application/pdf" multiple>
+      </div>
+      <div id="historyList" aria-live="polite">Cargando historial local...</div>
+    </details>
 
     <footer>
       Solo incluye antecedentes a personas, antecedentes a vehículos y consulta IMEI.
@@ -323,6 +357,11 @@
     const generateButton = document.getElementById("generate");
     const statusBox = document.getElementById("status");
     const previewBox = document.getElementById("preview");
+    const historyList = document.getElementById("historyList");
+    const importHistoryInput = document.getElementById("importHistory");
+    const REPORT_DB_NAME = "tamir-boletines";
+    const REPORT_STORE_NAME = "boletines-pdf";
+    let reportDatabase = null;
     let sourceRows = [];
     let sourceDates = [];
 
@@ -389,6 +428,187 @@
     function setStatus(message, kind = "") {
       statusBox.textContent = message;
       statusBox.className = kind;
+    }
+
+    function openReportDatabase() {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.open(REPORT_DB_NAME, 1);
+        request.onupgradeneeded = () => {
+          if (!request.result.objectStoreNames.contains(REPORT_STORE_NAME)) {
+            request.result.createObjectStore(REPORT_STORE_NAME, { keyPath: "id" });
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error("No se pudo abrir la base local de boletines."));
+        request.onblocked = () => reject(new Error("Cierra otras pestañas del generador para abrir la base local."));
+      });
+    }
+
+    function storeReport(report) {
+      return new Promise((resolve, reject) => {
+        if (!reportDatabase) {
+          reject(new Error("La base local de boletines no está disponible."));
+          return;
+        }
+        const transaction = reportDatabase.transaction(REPORT_STORE_NAME, "readwrite");
+        transaction.objectStore(REPORT_STORE_NAME).put(report);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error || new Error("No se pudo guardar el PDF en la base local."));
+        transaction.onabort = () => reject(transaction.error || new Error("Se canceló el guardado del PDF."));
+      });
+    }
+
+    function readReports() {
+      return new Promise((resolve, reject) => {
+        if (!reportDatabase) {
+          reject(new Error("La base local de boletines no está disponible."));
+          return;
+        }
+        const request = reportDatabase.transaction(REPORT_STORE_NAME, "readonly")
+          .objectStore(REPORT_STORE_NAME)
+          .getAll();
+        request.onsuccess = () => resolve(request.result.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+        request.onerror = () => reject(request.error || new Error("No se pudo consultar el historial."));
+      });
+    }
+
+    function deleteReport(id) {
+      return new Promise((resolve, reject) => {
+        const transaction = reportDatabase.transaction(REPORT_STORE_NAME, "readwrite");
+        transaction.objectStore(REPORT_STORE_NAME).delete(id);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error || new Error("No se pudo eliminar el boletín."));
+        transaction.onabort = () => reject(transaction.error || new Error("Se canceló la eliminación del boletín."));
+      });
+    }
+
+    function reportId() {
+      return window.crypto?.randomUUID
+        ? window.crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    }
+
+    function periodDescription(report) {
+      return report.mode === "day"
+        ? `Fecha: ${dateLabel(report.endDate)}`
+        : `Periodo: ${dateLabel(report.startDate)} al ${dateLabel(report.endDate)}`;
+    }
+
+    function renderReportHistory(reports) {
+      historyList.replaceChildren();
+      if (!reports.length) {
+        historyList.textContent = "Todavía no hay boletines guardados en este navegador.";
+        return;
+      }
+
+      for (const report of reports) {
+        const entry = document.createElement("div");
+        entry.className = "history-entry";
+        const info = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = report.scope === "all" ? "Todas las estaciones" : "Top 3";
+        const period = document.createElement("p");
+        period.textContent = periodDescription(report);
+        const created = document.createElement("p");
+        created.className = "muted";
+        created.textContent = `Generado: ${new Date(report.createdAt).toLocaleString("es-CO")}`;
+        info.append(title, period, created);
+
+        const actions = document.createElement("div");
+        const download = document.createElement("button");
+        download.type = "button";
+        download.textContent = "Descargar PDF";
+        download.dataset.reportAction = "download";
+        download.dataset.reportId = report.id;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "delete-report";
+        remove.textContent = "Eliminar";
+        remove.dataset.reportAction = "delete";
+        remove.dataset.reportId = report.id;
+        actions.append(download, remove);
+        entry.append(info, actions);
+        historyList.appendChild(entry);
+      }
+    }
+
+    async function refreshReportHistory() {
+      renderReportHistory(await readReports());
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function reportDetailsFromPdfFilename(filename) {
+      const day = filename.match(/^Boletin_TAMIR_(\d{4}-\d{2}-\d{2})_(Top3|Todas_las_estaciones)\.pdf$/i);
+      if (day) {
+        return {
+          mode: "day",
+          scope: day[2].toLowerCase() === "top3" ? "top3" : "all",
+          startDate: day[1],
+          endDate: day[1]
+        };
+      }
+
+      const week = filename.match(/^Boletin_TAMIR_(\d{4}-\d{2}-\d{2})_a_(\d{4}-\d{2}-\d{2})_(Top3|Todas_las_estaciones)\.pdf$/i);
+      if (week) {
+        return {
+          mode: "week",
+          scope: week[3].toLowerCase() === "top3" ? "top3" : "all",
+          startDate: week[1],
+          endDate: week[2]
+        };
+      }
+      throw new Error(`El nombre "${filename}" no corresponde a un PDF TAMIR generado por esta herramienta.`);
+    }
+
+    async function importReportPdfs(files) {
+      const selectedFiles = [...files];
+      if (!selectedFiles.length) return;
+
+      const reports = await Promise.all(selectedFiles.map(async file => {
+        if (!file.name.toLowerCase().endsWith(".pdf") || (file.type && file.type !== "application/pdf")) {
+          throw new Error(`"${file.name}" no es un archivo PDF.`);
+        }
+        if (!(await file.slice(0, 5).text()).startsWith("%PDF-")) {
+          throw new Error(`"${file.name}" no contiene un PDF válido.`);
+        }
+        const details = reportDetailsFromPdfFilename(file.name);
+        return {
+          id: reportId(),
+          filename: file.name,
+          ...details,
+          createdAt: new Date(file.lastModified || Date.now()).toISOString(),
+          pdf: file.slice(0, file.size, "application/pdf")
+        };
+      }));
+
+      const existing = await readReports();
+      const existingFiles = new Set(existing.map(report => `${report.filename}|${report.pdf.size}`));
+      const newReports = reports.filter(report => !existingFiles.has(`${report.filename}|${report.pdf.size}`));
+      if (!newReports.length) {
+        setStatus("Los PDF seleccionados ya están en el historial; no se duplicaron.", "success");
+        return;
+      }
+
+      await new Promise((resolve, reject) => {
+        const transaction = reportDatabase.transaction(REPORT_STORE_NAME, "readwrite");
+        const store = transaction.objectStore(REPORT_STORE_NAME);
+        for (const report of newReports) store.put(report);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error || new Error("No se pudieron importar los PDF."));
+        transaction.onabort = () => reject(transaction.error || new Error("Se canceló la importación de PDF."));
+      });
+      await refreshReportHistory();
+      setStatus(`Se importaron ${newReports.length} PDF. Los boletines existentes se conservaron.`, "success");
     }
 
     function buildCommanderInputs() {
@@ -785,7 +1005,8 @@
     });
     evaluationScopeSelect.addEventListener("change", refreshPreview);
     dateSelect.addEventListener("change", refreshPreview);
-    generateButton.addEventListener("click", () => {
+    generateButton.addEventListener("click", async () => {
+      generateButton.disabled = true;
       try {
         const mode = periodModeSelect.value;
         const scope = evaluationScopeSelect.value;
@@ -799,13 +1020,72 @@
         const filename = mode === "day"
           ? `Boletin_TAMIR_${result.endDate}_${suffix}.pdf`
           : `Boletin_TAMIR_${result.startDate}_a_${result.endDate}_${suffix}.pdf`;
+        const pdf = doc.output("blob");
         doc.save(filename);
+        const report = {
+          id: reportId(),
+          filename,
+          mode,
+          scope,
+          startDate: result.startDate,
+          endDate: result.endDate,
+          createdAt: new Date().toISOString(),
+          pdf
+        };
+        try {
+          await storeReport(report);
+          await refreshReportHistory();
+          setStatus("PDF generado y guardado en el historial local de este navegador.", "success");
+        } catch (error) {
+          setStatus(`El PDF se descargó, pero no se pudo guardar en el historial: ${error.message}`, "error");
+        }
       } catch (error) {
         setStatus(error.message || "No fue posible generar el PDF.", "error");
+      } finally {
+        generateButton.disabled = !sourceRows.length || !dateSelect.value;
+      }
+    });
+
+    importHistoryInput.addEventListener("change", async () => {
+      try {
+        await importReportPdfs(importHistoryInput.files);
+      } catch (error) {
+        setStatus(`No se pudieron importar los PDF: ${error.message}`, "error");
+      } finally {
+        importHistoryInput.value = "";
+      }
+    });
+
+    historyList.addEventListener("click", async event => {
+      const button = event.target.closest("button[data-report-action]");
+      if (!button) return;
+      try {
+        const reports = await readReports();
+        const report = reports.find(item => item.id === button.dataset.reportId);
+        if (!report) throw new Error("No se encontró el PDF seleccionado.");
+        if (button.dataset.reportAction === "download") {
+          downloadBlob(report.pdf, report.filename);
+        } else if (button.dataset.reportAction === "delete"
+          && window.confirm(`¿Eliminar el boletín ${report.filename} del historial local?`)) {
+          await deleteReport(report.id);
+          await refreshReportHistory();
+          setStatus("Boletín eliminado del historial local.", "success");
+        }
+      } catch (error) {
+        setStatus(`No se pudo procesar el boletín: ${error.message}`, "error");
       }
     });
 
     buildCommanderInputs();
+    openReportDatabase()
+      .then(database => {
+        reportDatabase = database;
+        return refreshReportHistory();
+      })
+      .catch(error => {
+        historyList.textContent = "No se pudo abrir la base local de boletines.";
+        setStatus(`El historial local no está disponible: ${error.message}`, "error");
+      });
     if (!window.XLSX || !window.jspdf) {
       setStatus("Conéctate a internet y vuelve a abrir este archivo para cargar las librerías necesarias.", "error");
     }
